@@ -183,6 +183,17 @@ function casting(parent,root){
   }
  }).catch(()=>{status.textContent='No fue posible consultar las audiciones.';});
 }
+function renderNotices(list,rows,staff=false){
+ list.replaceChildren();if(!rows.length){list.append(el('p','Todavía no hay avisos.','muted'));return;}
+ for(const n of rows){const card=add(el('article','','casting-card'),el('h3',n.title),el('p',n.body,'casting-copy'),el('time',formatDate(n.sent_at||n.created_at),'muted'));
+ if(staff)card.append(el('p',({sent:'Aceptado por Firebase',pending:'En proceso',failed:'No enviado',uncertain:'Resultado incierto; no reenviar sin verificar'})[n.status]||n.status,'muted'));list.append(card);}
+}
+function announcements(parent){
+ const panel=block('Avisos de Fandub Varios'),list=el('div'),status=message('Cargando avisos…');parent.replaceChildren(panel);add(panel,el('p','Noticias, estrenos y novedades de Fandub Varios.'),status,list);
+ if(!configured){unavailable(panel);return;}
+ const load=async()=>{try{const rows=await request(query('fv_announcements',{select:'id,title,body,status,created_at,sent_at',status:'eq.sent',order:'sent_at.desc',limit:'100'}));renderNotices(list,rows);status.textContent='';}catch(e){status.textContent='No fue posible consultar los avisos. Comprueba tu conexión.';}};
+ panel.append(btn('Actualizar avisos',load));load();
+}
 async function admin(parent,root){
  const panel=block('Administración privada');parent.append(panel);if(!configured){unavailable(panel);return;}
  const content=el('div'),status=message('');add(panel,status,content);
@@ -291,14 +302,29 @@ async function admin(parent,root){
  const result=el('div');add(card,btn('Ver candidaturas privadas',async()=>{try{const rows=await staffReq(query('fv_applications',{select:'id,casting_id,alias,contact,character,sample_url,consent,created_at',casting_id:'eq.'+c.id,order:'created_at.desc',limit:'1000'}));result.replaceChildren();if(!rows.length)result.append(el('p','Sin candidaturas.'));else{add(result,btn('Descargar CSV privado',()=>download(rows)));for(const r of rows){const row=add(el('article','','comment'),el('strong',r.alias+' · '+r.character),el('p','Contacto: '+r.contact),el('p',formatDate(r.created_at),'muted'));if(safeSample(r.sample_url)){const a=el('a','Abrir muestra (sitio externo)','text-button');a.href=r.sample_url;a.target='_blank';a.rel='noopener noreferrer';row.append(a);}row.append(btn('Eliminar candidatura',async()=>{if(!confirm('¿Eliminar estos datos privados?'))return;try{await staffReq(query('fv_applications',{id:'eq.'+r.id}),{method:'DELETE'});row.remove();}catch(e){status.textContent=e.message;}}));result.append(row);}}}catch(e){status.textContent=e.message;}}),remove,result);castList.append(card);}
  }catch(e){status.textContent=e.message;}}
  const tabs=el('div','','fv-admin-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Secciones de administración');
- const panels=[mod,cast],names=['Comentarios','Audiciones'];
+ const noticePanel=block('Enviar avisos'),noticeList=el('div'),noticeState=message(''),noticeForm=el('form','','community-form'),noticeTitle=input('text',80),noticeBody=area(400);
+ let attemptId=null,attemptPayload=null;noticeTitle.minLength=2;noticeTitle.placeholder='Ejemplo: ¡Nuevo estreno!';noticeBody.placeholder='Escribe el mensaje que recibirán los móviles.';
+ add(noticeForm,field('Título de la notificación',noticeTitle),field('Mensaje',noticeBody),el('p','Solo recibirán avisos las personas que hayan activado las notificaciones. El aviso también aparecerá en el historial público. No incluyas información privada.','muted'));
+ const noticeSend=formButton(noticeForm,'Enviar aviso');
+ async function loadNotices(){try{const rows=await staffReq(query('fv_announcements',{select:'id,title,body,status,created_at,sent_at',order:'created_at.desc',limit:'100'}));renderNotices(noticeList,rows,true);if(!noticeState.textContent)noticeState.textContent='';}catch(e){noticeState.textContent='No se pudieron cargar los avisos: '+e.message;}}
+ submit(noticeForm,noticeSend,noticeState,async()=>{
+  const title=noticeTitle.value.trim(),body=noticeBody.value.trim();if(title.length<2||!body)throw Error('Escribe el título y el mensaje.');
+  if(!confirm('¿Enviar este aviso público a los móviles suscritos?\n\n'+title+'\n'+body)){noticeState.textContent='Envío cancelado.';return;}
+  const payload=JSON.stringify({title,body});if(attemptPayload!==payload){attemptId=crypto.randomUUID();attemptPayload=payload;}
+  const response=await staffReq('/functions/v1/fv-send-notice',{method:'POST',data:{id:attemptId,title,body}});
+  if(response?.status==='sent'){noticeState.textContent='Firebase aceptó el aviso. La entrega depende de cada dispositivo.';noticeForm.reset();attemptId=null;attemptPayload=null;}
+  else {noticeState.textContent='El envío no está confirmado. Revisa el historial antes de volver a intentarlo.';}
+  await loadNotices();
+ });
+ add(noticePanel,noticeForm,noticeState,el('h3','Historial de avisos'),btn('Actualizar historial',loadNotices),noticeList);
+ const panels=[mod,cast,noticePanel],names=['Comentarios','Audiciones','Avisos'];
  const switches=names.map((name,i)=>{const b=btn(name,()=>setTab(i),'button fv-admin-tab');b.id='fv-admin-tab-'+i;b.setAttribute('role','tab');b.setAttribute('aria-controls','fv-admin-pane-'+i);panels[i].id='fv-admin-pane-'+i;panels[i].setAttribute('role','tabpanel');panels[i].setAttribute('aria-labelledby',b.id);return b;});
- let loaded=[false,false];
- function setTab(i){switches.forEach((b,j)=>{b.setAttribute('aria-selected',String(i===j));b.tabIndex=i===j?0:-1;panels[j].hidden=i!==j;});if(!loaded[i]){loaded[i]=true;return i===0?loadComments():loadCasting();}}
- switches.forEach((b,i)=>b.addEventListener('keydown',e=>{let j;if(e.key==='ArrowLeft'||e.key==='ArrowRight')j=1-i;else if(e.key==='Home')j=0;else if(e.key==='End')j=1;else return;e.preventDefault();setTab(j);switches[j].focus();}));
- add(tabs,...switches);add(content,tabs,mod,cast);await setTab(0);
+ let loaded=[false,false,false];
+ function setTab(i){switches.forEach((b,j)=>{b.setAttribute('aria-selected',String(i===j));b.tabIndex=i===j?0:-1;panels[j].hidden=i!==j;});if(!loaded[i]){loaded[i]=true;return [loadComments,loadCasting,loadNotices][i]();}}
+ switches.forEach((b,i)=>b.addEventListener('keydown',e=>{let j;if(e.key==='ArrowLeft')j=(i+panels.length-1)%panels.length;else if(e.key==='ArrowRight')j=(i+1)%panels.length;else if(e.key==='Home')j=0;else if(e.key==='End')j=panels.length-1;else return;e.preventDefault();setTab(j);switches[j].focus();}));
+ add(tabs,...switches);add(content,tabs,...panels);await setTab(0);
  }
  if(await isAdmin())await dashboard();else await login();
 }
-window.FVCommunity={comments,casting,admin,configured};
+window.FVCommunity={comments,casting,announcements,admin,configured};
 })();
