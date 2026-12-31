@@ -118,7 +118,10 @@ function portrait(role,path,mode='guest'){
 }
 function gallery(c,mode='guest'){const g=el('div','','character-gallery');for(const role of c.characters||[])g.append(portrait(role,(c.character_images||{})[role],mode));return g;}
 function fileInput(){const f=el('input');f.type='file';f.accept='image/jpeg,image/png,image/webp';return f;}
-const characterRoles=['Protagonista','Coprotagonista','Secundario','Secundario recurrente','Episódico'];
+const characterRoles=['Protagonista','Coprotagonista','Secundario','Secundario recurrente','Episódico','Personaje de reparto'];
+const characterGenders=['masculino','femenino'];
+function genderSelect(current='',required=false){const select=el('select');select.required=required;select.append(option('',required?'Selecciona el género del personaje':'Sin clasificar'),option('masculino','Personaje masculino'),option('femenino','Personaje femenino'));select.value=characterGenders.includes(current)?current:'';return select;}
+const genderOf=c=>characterGenders.includes(c.character_gender)?c.character_gender:'sin-clasificar';
 function roleSelect(current='',required=false){const select=el('select');select.required=required;select.append(option('',required?'Selecciona el rol':'Sin especificar'),...characterRoles.map(role=>option(role,role)));select.value=characterRoles.includes(current)?current:'';return select;}
 function castingProjects(c){
  return Array.isArray(c.projects)&&c.projects.length?c.projects:[{title:c.title,role:c.character_role||null}];
@@ -146,29 +149,50 @@ function casting(parent,root){
  const panel=block('Audiciones / Casting');parent.append(panel);
  add(panel,el('p','Conoce los proyectos con audiciones abiertas y los personajes disponibles. Las postulaciones y las muestras de voz son privadas para el equipo autorizado.'));
  if(!configured){unavailable(panel);return;}
- const status=message('Cargando audiciones…'),list=el('div','','casting-list');add(panel,status,list);
- request(query('fv_casting',{select:'id,title,description,requirements,demo_url,characters,character_role,projects,character_images,status,created_at',is_public:'eq.true',status:'in.(open,closed)',order:'created_at.desc'})).then(rows=>{
-  status.textContent=rows.length?'':'No hay audiciones publicadas por el momento.';
+ const filters=el('nav','','casting-gender-filters');filters.setAttribute('aria-label','Filtrar audiciones por género del personaje');
+ const status=message('Cargando audiciones…'),list=el('div','','casting-list');list.id='casting-filtered-list';add(panel,filters,status,list);
+ request(query('fv_casting',{select:'id,title,description,requirements,demo_url,characters,character_role,projects,character_gender,character_images,status,created_at',is_public:'eq.true',status:'in.(open,closed)',order:'created_at.desc'})).then(rows=>{
+  const groups=[['masculino','Audiciones masculinas'],['femenino','Audiciones femeninas']];
+  if(rows.some(c=>genderOf(c)==='sin-clasificar'))groups.push(['sin-clasificar','Sin clasificar']);
+  const buttons=[], cards=[];
+  function selectGroup(key){
+   buttons.forEach(([k,b])=>b.setAttribute('aria-pressed',String(k===key)));
+   cards.forEach(([k,card])=>{card.hidden=k!==key;});
+   const count=cards.filter(([k])=>k===key).length;
+   status.textContent=count?count+(count===1?' audición publicada.':' audiciones publicadas.'):'No hay audiciones publicadas en esta categoría por el momento.';
+  }
+  for(const [key,label] of groups){
+   const count=rows.filter(c=>genderOf(c)===key).length;
+   const b=btn(label+' ('+count+')',()=>selectGroup(key),'button secondary casting-filter-btn');
+   b.setAttribute('aria-controls',list.id);b.setAttribute('aria-pressed','false');buttons.push([key,b]);filters.append(b);
+  }
   for(const c of rows){
    const roles=c.characters||[],single=roles.length===1,hasPhoto=roles.some(role=>safeImagePath((c.character_images||{})[role]));
-   const card=el('article','','casting-card casting-public-card'),head=el('div','','casting-overview'+(hasPhoto?' casting-has-portrait':''));
-   const info=add(el('div','','casting-info'),el('span',c.status==='open'?'ABIERTA':'FINALIZADA','eyebrow'),
-    el('h3',single?roles[0]:c.title,'casting-character-name'),el('p','Proyecto: '+castingProjects(c).map(p=>p.title).join(' / '),'casting-project'));
-   const projectRoles=castingProjects(c).map(p=>p.role||'Sin especificar');
-   if(projectRoles.some(r=>r!=='Sin especificar'))add(info,el('span','Rol: '+projectRoles.join(' / '),'casting-role-badge'));
-   if(!single&&roles.length)add(info,el('p','Personajes: '+roles.join(', '),'muted'));
-   add(info,el('h4','Descripción'),el('p',c.description,'casting-copy'));
-   if(c.requirements)add(info,el('h4','Requisitos'),el('p',c.requirements,'casting-copy'));
-   const actions=el('div','','casting-actions');
-   if(safeSample(c.demo_url)){
-    const demo=el('a','Ver demo/material de audición','button secondary');demo.href=c.demo_url;demo.target='_blank';demo.rel='noopener noreferrer';actions.append(demo);
+   const card=el('article','','casting-card casting-public-card casting-compact-card'),head=el('div','','casting-overview'+(hasPhoto?' casting-has-portrait':''));
+   const info=add(el('div','','casting-info'),el('span',c.status==='open'?'ABIERTA':'FINALIZADA','eyebrow casting-state-label'),el('h3',single?roles[0]:c.title,'casting-character-name'));
+   const pairs=el('ul','','casting-project-pairs');pairs.setAttribute('aria-label','Proyectos y roles');
+   for(const project of castingProjects(c)){
+    const pair=el('li','','casting-project-pair');
+    add(pair,el('span',project.title,'casting-project-title'),el('span',project.role||'Rol sin especificar','casting-role-badge'));
+    pairs.append(pair);
    }
+   add(info,pairs);
+   if(!single&&roles.length)add(info,el('p','Personajes: '+roles.join(', '),'muted'));
    if(hasPhoto){
     const portraits=el('div','','casting-portraits'+(single?' casting-one-portrait':''));
     for(const role of roles.filter(r=>safeImagePath((c.character_images||{})[r])))portraits.append(portrait(role,c.character_images[role]));
     head.append(portraits);
    }
-   add(info,actions);head.append(info);card.append(head);list.append(card);
+   head.append(info);card.append(head);
+   const details=el('details','','casting-details'),summary=el('summary','Ver información','casting-details-toggle'),body=el('div','','casting-details-body');
+   details.addEventListener('toggle',()=>{summary.textContent=details.open?'Ocultar información':'Ver información';});
+   add(body,el('h4','Descripción'),el('p',c.description,'casting-copy'));
+   if(c.requirements)add(body,el('h4','Requisitos'),el('p',c.requirements,'casting-copy'));
+   const actions=el('div','','casting-actions');
+   if(safeSample(c.demo_url)){
+    const demo=el('a','Ver demo/material de audición','button secondary');demo.href=c.demo_url;demo.target='_blank';demo.rel='noopener noreferrer';actions.append(demo);
+   }
+   add(body,actions);add(details,summary,body);card.append(details);list.append(card);cards.push([genderOf(c),card]);
    if(c.status!=='open')continue;
    const form=el('form','','community-form casting-application'),alias=input('text',80),contact=input('text',200),character=single?input('text',150,false):el('select'),sample=input('url',1000),consent=input('checkbox',1);
    form.id='postulacion-'+c.id;form.hidden=true;
@@ -178,11 +202,13 @@ function casting(parent,root){
    alias.minLength=2;contact.minLength=3;contact.placeholder='Correo, usuario o número de contacto';sample.placeholder='https://…';sample.pattern='https://.*';character.required=true;
    if(single){character.value=roles[0];character.defaultValue=roles[0];character.readOnly=true;character.setAttribute('aria-readonly','true');character.title='Personaje de esta audición';}else character.append(option('','Selecciona un personaje'),...roles.map(x=>option(x,x)));
    add(form,el('h4','Tu postulación'),field('Nombre artístico / alias',alias),field('Contacto privado (correo electrónico, Instagram, WhatsApp, Facebook, etc.)',contact),field('Personaje',character),field('Enlace privado a tu muestra de voz (HTTPS)',sample),el('p','Compartí un enlace a tu grabación de voz o video, con acceso autorizado al equipo de Fandub Varios. No envíes documentos de identidad, dirección ni información de otras personas.','muted'),field('Autorizo que Fandub Varios consulte mi muestra y me contacte exclusivamente por esta audición.',consent));
-   const send=formButton(form,'Enviar candidatura'),result=message('');result.setAttribute('aria-live','polite');result.setAttribute('aria-atomic','true');add(form,btn('Cancelar / cerrar',()=>setOpen(false),'text-button'),result);card.append(form);
+   const send=formButton(form,'Enviar candidatura'),result=message('');result.setAttribute('aria-live','polite');result.setAttribute('aria-atomic','true');add(form,btn('Cancelar / cerrar',()=>setOpen(false),'text-button'),result);body.append(form);
    submit(form,send,result,async()=>{if(!safeSample(sample.value))throw Error('Ingresa un enlace HTTPS válido.');await rpc('fv_apply_casting',{p_casting:c.id,p_alias:alias.value.trim(),p_contact:contact.value.trim(),p_character:single?roles[0]:character.value,p_sample:sample.value.trim(),p_consent:consent.checked},'guest',true);form.reset();result.textContent='Candidatura enviada al equipo autorizado.';});
   }
- }).catch(()=>{status.textContent='No fue posible consultar las audiciones.';});
+  const initial=groups.find(([key])=>cards.some(([k])=>k===key))||groups[0];selectGroup(initial[0]);
+ }).catch(err=>{status.textContent='No fue posible consultar las audiciones. Comprueba la conexión o la actualización de la base de datos.';});
 }
+
 function renderNotices(list,rows,staff=false){
  list.replaceChildren();if(!rows.length){list.append(el('p','Todavía no hay avisos.','muted'));return;}
  for(const n of rows){const card=add(el('article','','casting-card'),el('h3',n.title),el('p',n.body,'casting-copy'),el('time',formatDate(n.sent_at||n.created_at),'muted'));
@@ -228,26 +254,30 @@ async function admin(parent,root){
   add(card,btn(r.hidden?'Mostrar':'Ocultar',async()=>{try{await staffReq(query('fv_comments',{id:'eq.'+r.id}),{method:'PATCH',data:{hidden:!r.hidden}});await loadComments();}catch(e){pageStatus.textContent=e.message;}}),btn('Eliminar',async()=>{if(!confirm('Eliminar permanentemente este comentario y sus respuestas?'))return;try{await staffReq(query('fv_comments',{id:'eq.'+r.id}),{method:'DELETE'});await loadComments();}catch(e){pageStatus.textContent=e.message;}}));commentList.append(card);}
  }catch(e){pageStatus.textContent=e.message;}}
  const cast=block('Administrar audiciones'),castList=el('div'),castForm=el('form','','community-form'),
- projectEditor=projectRolesEditor(),character=input('text',150),description=area(4000),requirements=area(4000),demo=input('url',1000),state=el('select'),visibility=el('select'),photo=fileInput(),preview=el('img','','character-portrait'),photoStatus=message('Sin imagen');
+ projectEditor=projectRolesEditor(),character=input('text',150),gender=genderSelect('',true),description=area(4000),requirements=area(4000),demo=input('url',1000),state=el('select'),visibility=el('select'),photo=fileInput(),preview=el('img','','character-portrait'),photoStatus=message('Sin imagen');
  character.minLength=1;demo.placeholder='https://…';demo.pattern='https://.*';preview.alt='Vista previa de la imagen del personaje';preview.hidden=true;state.append(option('open','Audición abierta'),option('closed','Audición finalizada'));visibility.append(option('false','Oculta para el público'),option('true','Disponible para el público'));
  let selected=null, previewUrl='';
  function clearPhoto(){selected=null;if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl='';photo.value='';preview.hidden=true;photoStatus.textContent='Sin imagen';}
  photo.addEventListener('change',async()=>{const file=photo.files?.[0];if(!file)return;try{await validatePortrait(file);if(previewUrl)URL.revokeObjectURL(previewUrl);selected=file;previewUrl=URL.createObjectURL(file);preview.src=previewUrl;preview.hidden=false;photoStatus.textContent=file.name;}catch(e){photo.value='';photoStatus.textContent=e.message;}});
  const photoBox=add(el('div','','character-tile editor'),field('Imagen del personaje (opcional)',photo),preview,photoStatus,btn('Quitar imagen',clearPhoto,'text-button'));
- add(castForm,fieldset('Nueva audición',projectEditor.element,field('Nombre del personaje',character),photoBox,field('Descripción',description),field('Requisitos',requirements),field('Enlace HTTPS a demo/material de audición',demo),el('p','El demo es material de referencia público; no incluyas la muestra privada de un postulante.','muted'),field('Estado',state),field('Visibilidad',visibility)));
+ add(castForm,fieldset('Nueva audición',projectEditor.element,field('Nombre del personaje',character),field('Género del personaje',gender),photoBox,field('Descripción',description),field('Requisitos',requirements),field('Enlace HTTPS a demo/material de audición',demo),el('p','El demo es material de referencia público; no incluyas la muestra privada de un postulante.','muted'),field('Estado',state),field('Visibilidad',visibility)));
  const publish=formButton(castForm,'Guardar audición');add(cast,castForm,castList);
  submit(castForm,publish,status,async()=>{
   const characterName=character.value.trim();if(!characterName||characterName.length>150)throw Error('Escribe el nombre del personaje.');
   const projectData=projectEditor.value();
+  if(!characterGenders.includes(gender.value))throw Error('Selecciona el género del personaje.');
   if(!safeSample(demo.value.trim()))throw Error('El demo debe ser un enlace HTTPS válido.');
   const images=Object.create(null);let inserted=false;
   try{if(selected){status.textContent='Cargando imagen de '+characterName+'…';images[characterName]=await uploadPortrait(selected);}
-   await staffReq('/rest/v1/fv_casting',{method:'POST',data:{...projectData,description:description.value.trim(),requirements:requirements.value.trim(),demo_url:demo.value.trim(),characters:[characterName],character_images:images,status:state.value,is_public:visibility.value==='true'}});inserted=true;
+   await staffReq('/rest/v1/fv_casting',{method:'POST',data:{...projectData,character_gender:gender.value,description:description.value.trim(),requirements:requirements.value.trim(),demo_url:demo.value.trim(),characters:[characterName],character_images:images,status:state.value,is_public:visibility.value==='true'}});inserted=true;
   }catch(e){if(!inserted)await Promise.allSettled(Object.values(images).map(deletePortrait));throw e;}
   clearPhoto();castForm.reset();projectEditor.reset();status.textContent='Audición guardada.';await loadCasting();
  });
- async function loadCasting(){try{const rows=await staffReq(query('fv_casting',{select:'id,title,description,requirements,demo_url,characters,character_role,projects,character_images,status,is_public,created_at',order:'created_at.desc'}));castList.replaceChildren();
+ async function loadCasting(){try{const rows=await staffReq(query('fv_casting',{select:'id,title,description,requirements,demo_url,characters,character_role,projects,character_gender,character_images,status,is_public,created_at',order:'created_at.desc'}));castList.replaceChildren();
  for(const c of rows){const card=add(el('article','','casting-card'),el('h3',c.title),el('p','Personaje(s): '+c.characters.join(', '),'muted'),el('p',c.description));
+ const genderField=genderSelect(c.character_gender||'',false),genderStatus=message(''),genderEditor=el('div','','fv-admin-gender-editor');
+ const saveGender=btn('Guardar género',async()=>{if(!characterGenders.includes(genderField.value)){genderStatus.textContent='Selecciona masculino o femenino.';return;}saveGender.disabled=genderField.disabled=true;genderStatus.textContent='Guardando…';try{const saved=await staffReq(query('fv_casting',{id:'eq.'+c.id,select:'id,character_gender'}),{method:'PATCH',data:{character_gender:genderField.value},headers:{Prefer:'return=representation'}});if(!Array.isArray(saved)||saved.length!==1||saved[0].character_gender!==genderField.value)throw Error('No se confirmó el género.');c.character_gender=saved[0].character_gender;genderStatus.textContent='Género guardado.';}catch(e){genderStatus.textContent=e.message||'No se pudo guardar el género.';}finally{saveGender.disabled=genderField.disabled=false;}});
+ add(genderEditor,field('Género del personaje',genderField),saveGender,genderStatus);card.append(genderEditor);
  const roleEditor=el('details','','character-editor'),existingProjects=projectRolesEditor(castingProjects(c),false);add(roleEditor,el('summary','Proyectos y roles del personaje'),existingProjects.element,btn('Guardar proyectos y roles',async()=>{try{const data=existingProjects.value();const saved=await staffReq(query('fv_casting',{id:'eq.'+c.id,select:'id'}),{method:'PATCH',data,headers:{Prefer:'return=representation'}});if(!Array.isArray(saved)||saved.length!==1)throw Error('No se confirmó la actualización.');status.textContent='Proyectos y roles actualizados.';await loadCasting();}catch(e){status.textContent=e.message;}}));card.append(roleEditor);
  const info=el('details','','character-editor'),infoSummary=el('summary','Requisitos y material de audición'),req=area(4000),demoField=input('url',1000,false);req.required=false;req.value=c.requirements||'';demoField.value=c.demo_url||'';demoField.pattern='https://.*';
  add(info,infoSummary,field('Requisitos',req),field('Enlace HTTPS a demo/material',demoField),btn('Guardar requisitos y material',async()=>{const value=demoField.value.trim();if(value&&!safeSample(value)){status.textContent='El demo debe ser HTTPS.';return;}try{await staffReq(query('fv_casting',{id:'eq.'+c.id}),{method:'PATCH',data:{requirements:req.value.trim(),demo_url:value}});status.textContent='Material actualizado.';await loadCasting();}catch(e){status.textContent=e.message;}}));card.append(info);
