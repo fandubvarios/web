@@ -126,6 +126,12 @@ function roleSelect(current='',required=false){const select=el('select');select.
 function castingProjects(c){
  return Array.isArray(c.projects)&&c.projects.length?c.projects:[{title:c.title,role:c.character_role||null}];
 }
+// El rol de mayor importancia entre los proyectos determina la prioridad.
+const roleRank=role=>{const i=characterRoles.indexOf(role);return i<0?characterRoles.length:i;};
+const castingRank=c=>Math.min(...castingProjects(c).map(p=>roleRank(p.role)));
+const castingName=c=>c.characters?.[0]||c.title||'';
+const castingSort=(a,b)=>castingRank(a)-castingRank(b)||castingName(a).localeCompare(castingName(b),'es',{sensitivity:'base'})||String(a.id).localeCompare(String(b.id));
+
 function projectRolesEditor(initial=[],required=true){
  const wrapper=el('div','','fv-project-editor'),rows=el('div','','fv-project-rows');
  function appendRow(project={}){
@@ -152,6 +158,7 @@ function casting(parent,root){
  const filters=el('nav','','casting-gender-filters');filters.setAttribute('aria-label','Filtrar audiciones por género del personaje');
  const status=message('Cargando audiciones…'),list=el('div','','casting-list');list.id='casting-filtered-list';add(panel,filters,status,list);
  request(query('fv_casting',{select:'id,title,description,requirements,demo_url,characters,character_role,projects,character_gender,character_images,status,created_at',is_public:'eq.true',status:'in.(open,closed)',order:'created_at.desc'})).then(rows=>{
+  rows.sort(castingSort);
   const groups=[['masculino','Audiciones masculinas'],['femenino','Audiciones femeninas']];
   if(rows.some(c=>genderOf(c)==='sin-clasificar'))groups.push(['sin-clasificar','Sin clasificar']);
   const buttons=[], cards=[];
@@ -273,7 +280,7 @@ async function admin(parent,root){
   }catch(e){if(!inserted)await Promise.allSettled(Object.values(images).map(deletePortrait));throw e;}
   clearPhoto();castForm.reset();projectEditor.reset();status.textContent='Audición guardada.';await loadCasting();
  });
- async function loadCasting(){try{const rows=await staffReq(query('fv_casting',{select:'id,title,description,requirements,demo_url,characters,character_role,projects,character_gender,character_images,status,is_public,created_at',order:'created_at.desc'}));castList.replaceChildren();
+ async function loadCasting(){try{const rows=await staffReq(query('fv_casting',{select:'id,title,description,requirements,demo_url,characters,character_role,projects,character_gender,character_images,status,is_public,created_at',order:'created_at.desc'}));rows.sort(castingSort);castList.replaceChildren();
  for(const c of rows){const card=add(el('article','','casting-card'),el('h3',c.title),el('p','Personaje(s): '+c.characters.join(', '),'muted'),el('p',c.description));
  const genderField=genderSelect(c.character_gender||'',false),genderStatus=message(''),genderEditor=el('div','','fv-admin-gender-editor');
  const saveGender=btn('Guardar género',async()=>{if(!characterGenders.includes(genderField.value)){genderStatus.textContent='Selecciona masculino o femenino.';return;}saveGender.disabled=genderField.disabled=true;genderStatus.textContent='Guardando…';try{const saved=await staffReq(query('fv_casting',{id:'eq.'+c.id,select:'id,character_gender'}),{method:'PATCH',data:{character_gender:genderField.value},headers:{Prefer:'return=representation'}});if(!Array.isArray(saved)||saved.length!==1||saved[0].character_gender!==genderField.value)throw Error('No se confirmó el género.');c.character_gender=saved[0].character_gender;genderStatus.textContent='Género guardado.';}catch(e){genderStatus.textContent=e.message||'No se pudo guardar el género.';}finally{saveGender.disabled=genderField.disabled=false;}});
