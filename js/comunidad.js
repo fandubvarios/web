@@ -216,15 +216,15 @@ function casting(parent,root){
  }).catch(err=>{status.textContent='No fue posible consultar las audiciones. Comprueba la conexión o la actualización de la base de datos.';});
 }
 
-function renderNotices(list,rows,staff=false){
+function renderNotices(list,rows,staff=false,actions=null){
  list.replaceChildren();if(!rows.length){list.append(el('p','Todavía no hay avisos.','muted'));return;}
  for(const n of rows){const card=add(el('article','','casting-card'),el('h3',n.title),el('p',n.body,'casting-copy'),el('time',formatDate(n.sent_at||n.created_at),'muted'));
- if(staff)card.append(el('p',({sent:'Aceptado por Firebase',pending:'En proceso',failed:'No enviado',uncertain:'Resultado incierto; no reenviar sin verificar'})[n.status]||n.status,'muted'));list.append(card);}
+ if(staff){card.append(el('p',({sent:'Aceptado por Firebase',pending:'En proceso',failed:'No enviado',uncertain:'Resultado incierto; verifica antes de reenviar'})[n.status]||n.status,'muted'));if(actions)actions(card,n);}list.append(card);}
 }
 function announcements(parent){
  const panel=block('Avisos de Fandub Varios'),list=el('div'),status=message('Cargando avisos…');parent.replaceChildren(panel);add(panel,el('p','Noticias, estrenos y novedades de Fandub Varios.'),status,list);
  if(!configured){unavailable(panel);return;}
- const load=async()=>{try{const rows=await request(query('fv_announcements',{select:'id,title,body,status,created_at,sent_at',status:'eq.sent',order:'sent_at.desc',limit:'100'}));renderNotices(list,rows);status.textContent='';}catch(e){status.textContent='No fue posible consultar los avisos. Comprueba tu conexión.';}};
+ const load=async()=>{try{const rows=await request(query('fv_announcements',{select:'id,title,body,status,created_at,sent_at',status:'eq.sent',hidden_at:'is.null',order:'sent_at.desc',limit:'100'}));renderNotices(list,rows);status.textContent='';}catch(e){status.textContent='No fue posible consultar los avisos. Comprueba tu conexión.';}};
  panel.append(btn('Actualizar avisos',load));load();
 }
 async function admin(parent,root){
@@ -281,7 +281,12 @@ async function admin(parent,root){
   clearPhoto();castForm.reset();projectEditor.reset();status.textContent='Audición guardada.';await loadCasting();
  });
  async function loadCasting(){try{const rows=await staffReq(query('fv_casting',{select:'id,title,description,requirements,demo_url,characters,character_role,projects,character_gender,character_images,status,is_public,created_at',order:'created_at.desc'}));rows.sort(castingSort);castList.replaceChildren();
- for(const c of rows){const card=add(el('article','','casting-card'),el('h3',c.title),el('p','Personaje(s): '+c.characters.join(', '),'muted'),el('p',c.description));
+ for(const c of rows){const descriptionPreview=el('p',c.description);const card=add(el('article','','casting-card'),el('h3',c.title),el('p','Personaje(s): '+c.characters.join(', '),'muted'),descriptionPreview);
+ const descriptionEditor=el('details','','character-editor'),descriptionField=area(4000),descriptionStatus=message('');descriptionField.value=c.description||'';
+ const saveDescription=btn('Guardar descripción',async()=>{const value=descriptionField.value.trim();if(!value||value.length>4000){descriptionStatus.textContent='Escribe una descripción de hasta 4000 caracteres.';return;}saveDescription.disabled=descriptionField.disabled=true;descriptionStatus.textContent='Guardando…';
+ try{const saved=await staffReq(query('fv_casting',{id:'eq.'+c.id,select:'id,description'}),{method:'PATCH',data:{description:value},headers:{Prefer:'return=representation'}});if(!Array.isArray(saved)||saved.length!==1||saved[0].description!==value)throw Error('No se confirmó la descripción.');c.description=saved[0].description;descriptionPreview.textContent=c.description;descriptionStatus.textContent='Descripción guardada.';}
+ catch(e){descriptionStatus.textContent=e.message||'No se pudo guardar la descripción.';}finally{saveDescription.disabled=descriptionField.disabled=false;}});
+ add(descriptionEditor,el('summary','Descripción del personaje'),field('Descripción del personaje',descriptionField),saveDescription,descriptionStatus);card.append(descriptionEditor);
  const genderField=genderSelect(c.character_gender||'',false),genderStatus=message(''),genderEditor=el('div','','fv-admin-gender-editor');
  const saveGender=btn('Guardar género',async()=>{if(!characterGenders.includes(genderField.value)){genderStatus.textContent='Selecciona masculino o femenino.';return;}saveGender.disabled=genderField.disabled=true;genderStatus.textContent='Guardando…';try{const saved=await staffReq(query('fv_casting',{id:'eq.'+c.id,select:'id,character_gender'}),{method:'PATCH',data:{character_gender:genderField.value},headers:{Prefer:'return=representation'}});if(!Array.isArray(saved)||saved.length!==1||saved[0].character_gender!==genderField.value)throw Error('No se confirmó el género.');c.character_gender=saved[0].character_gender;genderStatus.textContent='Género guardado.';}catch(e){genderStatus.textContent=e.message||'No se pudo guardar el género.';}finally{saveGender.disabled=genderField.disabled=false;}});
  add(genderEditor,field('Género del personaje',genderField),saveGender,genderStatus);card.append(genderEditor);
@@ -343,15 +348,45 @@ async function admin(parent,root){
  let attemptId=null,attemptPayload=null;noticeTitle.minLength=2;noticeTitle.placeholder='Ejemplo: ¡Nuevo estreno!';noticeBody.placeholder='Escribe el mensaje que recibirán los móviles.';
  add(noticeForm,field('Título de la notificación',noticeTitle),field('Mensaje',noticeBody),el('p','Solo recibirán avisos las personas que hayan activado las notificaciones. El aviso también aparecerá en el historial público. No incluyas información privada.','muted'));
  const noticeSend=formButton(noticeForm,'Enviar aviso');
- async function loadNotices(){try{const rows=await staffReq(query('fv_announcements',{select:'id,title,body,status,created_at,sent_at',order:'created_at.desc',limit:'100'}));renderNotices(noticeList,rows,true);if(!noticeState.textContent)noticeState.textContent='';}catch(e){noticeState.textContent='No se pudieron cargar los avisos: '+e.message;}}
+ const resendAttempts=storage('fv_notice_resends')||{};
+ let noticeBusy=false;
+ function persistResends(){storage('fv_notice_resends',resendAttempts);}
+ function noticeActions(card,n){
+  const row=el('div','','casting-actions'),result=message('');
+  const resend=btn('Reenviar',async()=>{
+   if(noticeBusy||n.status==='pending')return;
+   const warning=n.status==='uncertain'?'El envío anterior fue incierto. Verifica primero si llegó; un reenvío podría duplicarlo.\n\n':'';
+   if(!confirm(warning+'¿Reenviar este aviso a los móviles suscritos? Se creará una nueva notificación.\n\n'+n.title+'\n'+n.body))return;
+   noticeBusy=true;resend.disabled=remove.disabled=true;noticeSend.disabled=true;result.textContent='Reenviando…';
+   const id=resendAttempts[n.id]||crypto.randomUUID();resendAttempts[n.id]=id;persistResends();
+   try{const response=await staffReq('/functions/v1/fv-send-notice',{method:'POST',data:{id,title:n.title,body:n.body}});
+    if(response?.status==='sent'){delete resendAttempts[n.id];persistResends();noticeState.textContent='Firebase aceptó el reenvío. Se creó un nuevo aviso.';}
+    else if(response?.status==='failed'){delete resendAttempts[n.id];persistResends();noticeState.textContent='No se pudo enviar la notificación.';}
+    else noticeState.textContent='Reenvío sin confirmar. Revisa el historial antes de repetirlo.';
+   }catch(e){noticeState.textContent='No se confirmó el reenvío: '+e.message+' Comprueba el historial.';}
+   finally{noticeBusy=false;noticeSend.disabled=false;resend.disabled=remove.disabled=false;await loadNotices();}
+  });
+  const remove=btn('Eliminar',async()=>{
+   if(noticeBusy||n.status==='pending')return;
+   if(!confirm('¿Eliminar este aviso del historial público y administrativo? Las notificaciones que ya llegaron a celulares no se pueden retirar.\n\n'+n.title))return;
+   noticeBusy=true;resend.disabled=remove.disabled=true;noticeSend.disabled=true;result.textContent='Eliminando…';
+   try{const saved=await staffReq(query('fv_announcements',{id:'eq.'+n.id,select:'id,hidden_at'}),{method:'PATCH',data:{hidden_at:new Date().toISOString()},headers:{Prefer:'return=representation'}});if(!Array.isArray(saved)||saved.length!==1||!saved[0].hidden_at)throw Error('No se confirmó la eliminación.');delete resendAttempts[n.id];persistResends();noticeState.textContent='Aviso eliminado del historial.';card.remove();}
+   catch(e){result.textContent=e.message||'No se pudo eliminar el aviso.';}
+   finally{noticeBusy=false;noticeSend.disabled=false;resend.disabled=remove.disabled=false;}
+  },'button fv-admin-danger');
+  resend.disabled=remove.disabled=n.status==='pending';add(row,resend,remove);add(card,row,result);
+ }
+ async function loadNotices(){try{const rows=await staffReq(query('fv_announcements',{select:'id,title,body,status,created_at,sent_at,hidden_at',hidden_at:'is.null',order:'created_at.desc',limit:'100'}));for(const [source,id] of Object.entries(resendAttempts)){const sent=rows.find(n=>n.id===id);if(sent&&['sent','failed'].includes(sent.status))delete resendAttempts[source];}persistResends();renderNotices(noticeList,rows,true,noticeActions);}catch(e){noticeState.textContent='No se pudieron cargar los avisos: '+e.message;}}
+
  submit(noticeForm,noticeSend,noticeState,async()=>{
-  const title=noticeTitle.value.trim(),body=noticeBody.value.trim();if(title.length<2||!body)throw Error('Escribe el título y el mensaje.');
+  if(noticeBusy)return;const title=noticeTitle.value.trim(),body=noticeBody.value.trim();if(title.length<2||!body)throw Error('Escribe el título y el mensaje.');
   if(!confirm('¿Enviar este aviso público a los móviles suscritos?\n\n'+title+'\n'+body)){noticeState.textContent='Envío cancelado.';return;}
   const payload=JSON.stringify({title,body});if(attemptPayload!==payload){attemptId=crypto.randomUUID();attemptPayload=payload;}
-  const response=await staffReq('/functions/v1/fv-send-notice',{method:'POST',data:{id:attemptId,title,body}});
+  noticeBusy=true;
+  try{const response=await staffReq('/functions/v1/fv-send-notice',{method:'POST',data:{id:attemptId,title,body}});
   if(response?.status==='sent'){noticeState.textContent='Firebase aceptó el aviso. La entrega depende de cada dispositivo.';noticeForm.reset();attemptId=null;attemptPayload=null;}
   else {noticeState.textContent='El envío no está confirmado. Revisa el historial antes de volver a intentarlo.';}
-  await loadNotices();
+  await loadNotices();}finally{noticeBusy=false;}
  });
  add(noticePanel,noticeForm,noticeState,el('h3','Historial de avisos'),btn('Actualizar historial',loadNotices),noticeList);
  const panels=[mod,cast,noticePanel],names=['Comentarios','Audiciones','Avisos'];
