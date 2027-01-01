@@ -1,0 +1,7 @@
+.fv-stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:.65rem;margin:1rem 0}
+.fv-stats-card{border:1px solid #6accf24d;background:rgba(106,204,242,.07);border-radius:12px;padding:.85rem}
+.fv-stats-card h4{margin:0;font-size:.9rem;line-height:1.3}
+.fv-stats-card strong{display:block;font-size:1.75rem;margin:.3rem 0;color:#6accf2;font-variant-numeric:tabular-nums}
+.fv-stats-card p{margin:0;font-size:.76rem;line-height:1.35}
+.fv-stats-grid-small .fv-stats-card{padding:.65rem}
+.fv-stats-panel .casting-card{margin:.8rem 0}

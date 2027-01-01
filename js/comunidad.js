@@ -389,10 +389,95 @@ async function admin(parent,root){
   await loadNotices();}finally{noticeBusy=false;}
  });
  add(noticePanel,noticeForm,noticeState,el('h3','Historial de avisos'),btn('Actualizar historial',loadNotices),noticeList);
- const panels=[mod,cast,noticePanel],names=['Comentarios','Audiciones','Avisos'];
+ // Candidaturas: bandeja privada global, sin consultar registros de postulantes desde la web pública.
+ const applicationsPanel=block('Candidaturas recibidas'),applicationList=el('div','','fv-applications-list'),applicationState=message(''),applicationSummary=el('p','','muted');
+ const appSearch=input('search',150,false),appCharacter=el('select'),appProject=el('select'),appRole=el('select'),appCastingState=el('select');
+ appSearch.placeholder='Alias, personaje o proyecto';
+ for(const [control,label] of [[appSearch,'Buscar'],[appCharacter,'Personaje'],[appProject,'Proyecto'],[appRole,'Rol'],[appCastingState,'Estado de la audición']])control.setAttribute('aria-label',label);
+ const allOptions=(select,label,items)=>{const previous=select.value;select.replaceChildren(option('',label),...items.map(item=>option(item,item)));if([...select.options].some(o=>o.value===previous))select.value=previous;};
+ const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim();
+ const appFilters=el('div','','fv-applications-filters');let applicationRows=[],applicationCasting=new Map(),applicationOffset=0,appsLoading=false,applicationsReady=false;
+ const appPageSize=25;
+ const appProjects=r=>{const c=applicationCasting.get(r.casting_id);return c?castingProjects(c):[];};
+ const appStatus=r=>{const c=applicationCasting.get(r.casting_id);return !c?'Sin ficha':c.status==='open'?'Abierta':c.status==='closed'?'Cerrada':'Sin estado';};
+ function filteredApplications(){
+  const searched=norm(appSearch.value);
+  return applicationRows.filter(r=>{
+   const pairs=appProjects(r);
+   if(appCharacter.value&&r.character!==appCharacter.value)return false;
+   if((appProject.value||appRole.value)&&!pairs.some(p=>(!appProject.value||p.title===appProject.value)&&(!appRole.value||p.role===appRole.value)))return false;
+   if(appCastingState.value&&appStatus(r)!==appCastingState.value)return false;
+   return !searched||norm([r.alias,r.character,...pairs.map(p=>p.title)].join(' ')).includes(searched);
+  });
+ }
+ const appsExport=btn('Descargar CSV privado (filtrados)',()=>download(filteredApplications()));
+ const appPrev=btn('Anterior',()=>{applicationOffset=Math.max(0,applicationOffset-appPageSize);renderApplications();}),appNext=btn('Siguiente',()=>{applicationOffset+=appPageSize;renderApplications();});
+ const appPager=add(el('div','','fv-applications-pager'),appPrev,appNext);
+ const appsRefresh=btn('Actualizar candidaturas',loadApplications);
+ function renderApplications(){
+  applicationList.replaceChildren();const rows=filteredApplications();
+  applicationOffset=Math.max(0,Math.min(applicationOffset,Math.max(0,Math.floor((rows.length-1)/appPageSize)*appPageSize)));
+  const shown=rows.slice(applicationOffset,applicationOffset+appPageSize);
+  applicationSummary.textContent=applicationsReady?'Total de candidaturas: '+applicationRows.length+' · Coincidencias: '+rows.length+(rows.length?' · Mostrando '+(applicationOffset+1)+'–'+(applicationOffset+shown.length):''):'';
+  appPrev.disabled=appsLoading||applicationOffset===0;appNext.disabled=appsLoading||applicationOffset+appPageSize>=rows.length;appsExport.disabled=appsLoading||!rows.length;
+  if(!applicationsReady)return;
+  if(!shown.length)applicationList.append(el('p',applicationRows.length?'No hay coincidencias para estos filtros.':'Todavía no hay candidaturas recibidas.','muted'));
+  for(const r of shown){
+   const c=applicationCasting.get(r.casting_id);
+   const row=add(el('article','','comment fv-application-row'),el('h3',r.alias+' · '+r.character),el('p','Fecha: '+formatDate(r.created_at),'muted'));
+   const pairList=el('ul','','fv-application-projects');
+   for(const p of appProjects(r))pairList.append(el('li',p.title+(p.role?' — '+p.role:'')));
+   if(pairList.children.length)row.append(pairList);
+   else row.append(el('p','Proyecto no disponible.','muted'));
+   row.append(el('p','Audición: '+appStatus(r)+(c&&!c.is_public?' · Oculta':''),'muted'),el('p','Contacto privado: '+r.contact));
+   if(safeSample(r.sample_url)){const a=el('a','Abrir muestra (sitio externo)','text-button');a.href=r.sample_url;a.target='_blank';a.rel='noopener noreferrer';row.append(a);}
+   const removeApplication=btn('Eliminar candidatura',async()=>{
+    if(!confirm('¿Eliminar definitivamente esta candidatura y sus datos privados?'))return;
+    removeApplication.disabled=true;
+    try{
+     if(!await isAdmin())throw Error('La sesión administrativa ha finalizado.');
+     const deleted=await staffReq(query('fv_applications',{id:'eq.'+r.id,select:'id'}),{method:'DELETE',headers:{Prefer:'return=representation'}});
+     if(!Array.isArray(deleted)||deleted.length!==1)throw Error('No se confirmó la eliminación.');
+     await loadApplications();applicationState.textContent='Candidatura eliminada.';
+    }catch(e){applicationState.textContent=e.message;removeApplication.disabled=false;}
+   },'button fv-admin-danger');
+   row.append(removeApplication);applicationList.append(row);
+  }
+ }
+ async function loadApplications(){
+  if(appsLoading)return;appsLoading=true;appsRefresh.disabled=true;
+  applicationRows=[];applicationCasting=new Map();applicationsReady=false;applicationList.replaceChildren();applicationSummary.textContent='';renderApplications();applicationState.textContent='Cargando candidaturas privadas…';
+  try{
+   if(!await isAdmin())throw Error('La sesión administrativa ha finalizado.');
+   async function readAll(table,select,order){
+    const items=[];let offset=0;
+    while(true){
+     const page=await staffReq(query(table,{select,order,limit:'100',offset:String(offset)}));
+     if(!Array.isArray(page))throw Error('Respuesta de datos no válida.');
+     items.push(...page);offset+=page.length;
+     if(page.length<100)return items;
+    }
+   }
+   const [castRows,received]=await Promise.all([readAll('fv_casting','id,title,character_role,projects,status,is_public','id.asc'),readAll('fv_applications','id,casting_id,alias,contact,character,sample_url,consent,created_at','created_at.desc,id.desc')]);
+   applicationCasting=new Map(castRows.map(c=>[c.id,c]));applicationRows=received;applicationsReady=true;
+   const distinct=values=>[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{sensitivity:'base'}));
+   allOptions(appCharacter,'Todos los personajes',distinct(received.map(r=>r.character)));
+   allOptions(appProject,'Todos los proyectos',distinct(received.flatMap(r=>appProjects(r).map(p=>p.title))));
+   allOptions(appRole,'Todos los roles',distinct(received.flatMap(r=>appProjects(r).map(p=>p.role))));
+   allOptions(appCastingState,'Todos los estados',distinct(received.map(appStatus)));
+   applicationState.textContent='Datos privados actualizados.';
+  }catch(e){applicationState.textContent=e.message||'No se pudieron cargar las candidaturas.';}
+  finally{appsLoading=false;appsRefresh.disabled=false;renderApplications();}
+ }
+ for(const filter of [appSearch,appCharacter,appProject,appRole,appCastingState])filter.addEventListener(filter===appSearch?'input':'change',()=>{applicationOffset=0;renderApplications();});
+ add(appFilters,field('Buscar',appSearch),field('Personaje',appCharacter),field('Proyecto',appProject),field('Rol',appRole),field('Estado de la audición',appCastingState));
+ add(applicationsPanel,el('p','Todas las postulaciones de todos los personajes, abiertas, cerradas u ocultas. Estos datos son solo para el equipo autorizado. Una candidatura puede corresponder a varios proyectos.','muted'),appFilters,appsRefresh,appsExport,applicationState,applicationSummary,applicationList,appPager);
+ allOptions(appCharacter,'Todos los personajes',[]);allOptions(appProject,'Todos los proyectos',[]);allOptions(appRole,'Todos los roles',[]);allOptions(appCastingState,'Todos los estados',[]);appsExport.disabled=true;appPrev.disabled=true;appNext.disabled=true;
+ const stats=window.FVAdminStats.create(staffReq);
+ const panels=[mod,cast,noticePanel,applicationsPanel,stats.panel],names=['Comentarios','Audiciones','Avisos','Candidaturas','Estadísticas'];
  const switches=names.map((name,i)=>{const b=btn(name,()=>setTab(i),'button fv-admin-tab');b.id='fv-admin-tab-'+i;b.setAttribute('role','tab');b.setAttribute('aria-controls','fv-admin-pane-'+i);panels[i].id='fv-admin-pane-'+i;panels[i].setAttribute('role','tabpanel');panels[i].setAttribute('aria-labelledby',b.id);return b;});
- let loaded=[false,false,false];
- function setTab(i){switches.forEach((b,j)=>{b.setAttribute('aria-selected',String(i===j));b.tabIndex=i===j?0:-1;panels[j].hidden=i!==j;});if(!loaded[i]){loaded[i]=true;return [loadComments,loadCasting,loadNotices][i]();}}
+ let loaded=panels.map(()=>false);
+ function setTab(i){switches.forEach((b,j)=>{b.setAttribute('aria-selected',String(i===j));b.tabIndex=i===j?0:-1;panels[j].hidden=i!==j;});if(!loaded[i]||i===3||i===4){loaded[i]=true;return [loadComments,loadCasting,loadNotices,loadApplications,stats.load][i]();}}
  switches.forEach((b,i)=>b.addEventListener('keydown',e=>{let j;if(e.key==='ArrowLeft')j=(i+panels.length-1)%panels.length;else if(e.key==='ArrowRight')j=(i+1)%panels.length;else if(e.key==='Home')j=0;else if(e.key==='End')j=panels.length-1;else return;e.preventDefault();setTab(j);switches[j].focus();}));
  add(tabs,...switches);add(content,tabs,...panels);await setTab(0);
  }
