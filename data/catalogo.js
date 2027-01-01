@@ -1942,6 +1942,19 @@ window.FANDUB_CATALOGO = [
     "episodes": []
   },
   {
+    "id": "LIPxLIP-FILMxLIVE",
+    "title": "LIP×LIP FILM×LIVE",
+    "status": "proximamente",
+    "poster": "img/trending/LIPxLIP-FILMxLIVE.png",
+    "genres": [
+      "Idols",
+      "Música"
+    ],
+    "synopsis": "",
+    "credits": [],
+    "episodes": []
+  },
+  {
     "id": "Heroines",
     "title": "Heroines Run The Show",
     "status": "proximamente",
@@ -1949,6 +1962,20 @@ window.FANDUB_CATALOGO = [
     "genres": [
       "Idols",
       "Escolar"
+    ],
+    "synopsis": "",
+    "credits": [],
+    "episodes": []
+  },
+  {
+    "id": "Our-Love-10-Centimeters",
+    "title": "10 centímetros cerca de ti",
+    "status": "proximamente",
+    "poster": "img/trending/10-centimetros-cerca-de-ti.png",
+    "genres": [
+      "Romance",
+      "Escolar",
+      "Recuentos de la vida"
     ],
     "synopsis": "",
     "credits": [],
