@@ -1948,7 +1948,7 @@ window.FANDUB_CATALOGO = [
     "poster": "img/trending/LIPxLIP-FILMxLIVE.png",
     "genres": [
       "Idols",
-      "Música"
+      "Música",
       "Drama"
     ],
     "synopsis": "",
@@ -1962,8 +1962,8 @@ window.FANDUB_CATALOGO = [
     "poster": "img/trending/heroines.png",
     "genres": [
       "Idols",
-      "Escolar"
-      "Drama"
+      "Escolar",
+      "Drama",
       "Comedia"
     ],
     "synopsis": "",
