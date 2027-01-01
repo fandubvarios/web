@@ -1949,6 +1949,7 @@ window.FANDUB_CATALOGO = [
     "genres": [
       "Idols",
       "Música"
+      "Drama"
     ],
     "synopsis": "",
     "credits": [],
@@ -1962,6 +1963,8 @@ window.FANDUB_CATALOGO = [
     "genres": [
       "Idols",
       "Escolar"
+      "Drama"
+      "Comedia"
     ],
     "synopsis": "",
     "credits": [],
@@ -1969,7 +1972,7 @@ window.FANDUB_CATALOGO = [
   },
   {
     "id": "Our-Love-10-Centimeters",
-    "title": "10 centímetros cerca de ti",
+    "title": "10 Centímetros Cerca De Ti",
     "status": "proximamente",
     "poster": "img/trending/10-centimetros-cerca-de-ti.png",
     "genres": [
