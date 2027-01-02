@@ -1908,16 +1908,16 @@ window.FANDUB_CATALOGO = [
         "title": "VER PELICULA",
         "servers": [
           {
-            "name": "MEGA",
-            "url": "https://mega.nz/embed/kUE1EI6C#a8O28P2MnJD3Dtmsak4HwGqlnW2CEFwq1Vl6MuAhf-E"
+            "name": "Sendvid",
+            "url": "https://sendvid.com/embed/7muyzb8t"
           },
           {
             "name": "OK.ru",
-            "url": "https://ok.ru/videoembed/2213287430676"
+            "url": "https://ok.ru/videoembed/17114348915220"
           },
           {
-            "name": "Sendvid",
-            "url": "https://sendvid.com/embed/51yls0ar"
+            "name": "Rumble",
+            "url": "https://rumble.com/embed/v7it2hw/?pub=4rb6pq"
           }
         ]
       }
