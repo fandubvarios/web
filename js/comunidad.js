@@ -483,5 +483,90 @@ async function admin(parent,root){
  }
  if(await isAdmin())await dashboard();else await login();
 }
-window.FVCommunity={comments,casting,announcements,admin,configured};
+
+// Reacciones públicas por capítulo. El registro aleatorio se conserva en localStorage
+// sin usar cuentas, huella del dispositivo, contactos ni identificadores publicitarios.
+const reactionIdentityKey='fv_reaction_identity_v1';
+function reactionIdentity(create=false){
+ try{
+  const valid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+  const read=()=>{try{return JSON.parse(localStorage.getItem(reactionIdentityKey)||'null');}catch{return null;}};
+  let identity=read();
+  if(!identity||!valid(identity.id)||!valid(identity.secret)||identity.id===identity.secret){
+   if(!create)return null;
+   identity={id:imageId(),secret:imageId()};
+   localStorage.setItem(reactionIdentityKey,JSON.stringify(identity));
+   // No habilitar votos si el navegador no puede mantener una identidad persistente.
+   identity=read();
+  }
+  return identity&&valid(identity.id)&&valid(identity.secret)&&identity.id!==identity.secret?identity:null;
+ }catch{return null;}
+}
+async function episodeViewTotal(key){
+ // Diferencia estrictamente "sin medición" de un total real de cero.
+ const result=await request('/rest/v1/rpc/fv_episode_view_total',{method:'POST',data:{p_content:key}});
+ if(result===null)return null;
+ if(!result||!Number.isSafeInteger(result.total)||result.total<0)throw Error('No se pudo confirmar el total de visualizaciones.');
+ return result;
+}
+function reactions(parent,key){
+ const group=el('section','','fv-episode-reactions'),buttons=el('div','','fv-reaction-buttons'),msg=message('Consultando reacciones…');
+ group.setAttribute('aria-label','Reacciones a este capítulo');
+ let identity=reactionIdentity();
+ let storageWorks=false;try{const probe='fv_reaction_storage_probe';localStorage.setItem(probe,'1');storageWorks=localStorage.getItem(probe)==='1';localStorage.removeItem(probe);}catch{}
+ const basePayload=()=>({p_episode:key,p_browser:identity?.id||null,p_secret:identity?.secret||null});
+ const controls=[],retry=btn('Actualizar reacciones',()=>load(),'text-button fv-reaction-retry');retry.hidden=true;
+ let selected=null,ready=false,busy=false,cooldownUntil=0;
+ const formatter=new Intl.NumberFormat('es-GT');
+ for(const [kind,label,symbol] of [['like','Me gusta','👍'],['heart','Corazón','♥']]){
+  const button=el('button','','fv-reaction-button fv-reaction-'+kind);button.type='button';button.disabled=true;
+  button.setAttribute('aria-pressed','false');button.setAttribute('aria-label',label+', sin datos');
+  const icon=el('span',symbol,'fv-reaction-icon');icon.setAttribute('aria-hidden','true');
+  const count=el('span','—','fv-reaction-count');count.setAttribute('aria-hidden','true');
+  add(button,icon,el('span',label,'fv-reaction-label'),count);button.addEventListener('click',()=>vote(kind));
+  controls.push({kind,label,button,count});buttons.append(button);
+ }
+ add(group,buttons,msg,retry);parent.append(group);
+ function updateEnabled(){
+  for(const c of controls)c.button.disabled=!(storageWorks&&ready&&!busy&&Date.now()>=cooldownUntil);
+ }
+ function render(result){
+  if(!result||!Number.isSafeInteger(result.like_count)||result.like_count<0||!Number.isSafeInteger(result.heart_count)||result.heart_count<0)throw Error('No se pudieron verificar las reacciones.');
+  selected=['like','heart'].includes(result.my_reaction)?result.my_reaction:null;
+  for(const c of controls){const n=result[c.kind+'_count'];c.count.textContent=formatter.format(n);c.button.setAttribute('aria-pressed',String(selected===c.kind));c.button.setAttribute('aria-label',c.label+', '+formatter.format(n)+(n===1?' reacción':' reacciones'));}
+  ready=true;retry.hidden=true;
+ }
+ async function read(){return request('/rest/v1/rpc/fv_episode_reactions_get',{method:'POST',data:basePayload()});}
+ async function load(){
+  if(busy)return;
+  busy=true;updateEnabled();
+  try{render(await read());msg.textContent=storageWorks?'':'Permite el almacenamiento local para expresar tu reacción.';}
+  catch{ready=false;retry.hidden=false;msg.textContent='No fue posible consultar las reacciones. Reintenta cuando tengas conexión.';}
+  finally{busy=false;updateEnabled();}
+ }
+ async function vote(kind){
+  if(busy||!ready||!storageWorks||Date.now()<cooldownUntil)return;
+  // La primera visita no crea ni transmite un identificador si el usuario no reacciona.
+  if(!identity)identity=reactionIdentity(true);
+  if(!identity){storageWorks=false;updateEnabled();msg.textContent='Permite el almacenamiento local para expresar tu reacción.';return;}
+  const desired=selected===kind?null:kind;
+  busy=true;updateEnabled();msg.textContent='Guardando reacción…';
+  try{
+   // Se establece el valor deseado; un reintento idéntico nunca incrementa de nuevo.
+   render(await request('/rest/v1/rpc/fv_episode_reactions_set',{method:'POST',data:{...basePayload(),p_reaction:desired}}));
+   msg.textContent=desired?'Tu reacción se guardó.':'Tu reacción se retiró.';
+  }catch{
+   // Si la respuesta se perdió, consulta el valor real antes de ofrecer un nuevo cambio.
+   try{render(await read());msg.textContent=selected===desired?'Tu reacción está guardada.':'No se modificó la reacción. Intenta nuevamente.';}
+   catch{ready=false;retry.hidden=false;msg.textContent='No se pudo confirmar el cambio. Actualiza las reacciones antes de volver a intentar.';}
+  }finally{
+   busy=false;cooldownUntil=Date.now()+400;updateEnabled();setTimeout(updateEnabled,410);
+  }
+ }
+ if(!configured){msg.textContent='Reacciones no disponibles por el momento.';return;}
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!busy)load();});
+ load();
+}
+window.FVCommunity={comments,casting,announcements,admin,configured,reactions,episodeViewTotal};
+
 })();

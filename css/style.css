@@ -121,3 +121,27 @@
 .fv-admin-gender-editor>.community-field{flex:1 1 180px}
 .fv-admin-gender-editor>.community-status{flex-basis:100%;min-height:0;margin:0}
 @media(max-width:430px){.casting-gender-filters .casting-filter-btn{flex:1 1 135px;font-size:.8rem;padding:7px 8px}.casting-compact-card .casting-overview.casting-has-portrait{grid-template-columns:76px minmax(0,1fr);gap:9px}.casting-project-title{font-size:.79rem}.casting-project-pair .casting-role-badge{font-size:.69rem}.casting-details-toggle{font-size:.85rem}}
+
+/* Reacciones públicas, sin alterar los controles de reproducción ni administración. */
+.fv-episode-reactions{min-width:0;margin:0}
+.fv-reaction-buttons{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.fv-reaction-button{font:inherit;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;cursor:pointer;min-height:46px;padding:.55rem .85rem;border:1px solid var(--border);color:var(--text);background:var(--surface2);border-radius:9px;font-weight:680;line-height:1.25;transition:background .15s,border-color .15s,color .15s}
+.fv-reaction-button:not(:disabled):hover{border-color:var(--accent)}
+.fv-reaction-button:disabled{cursor:default;opacity:.78}
+.fv-reaction-icon{font-size:1.15rem;line-height:1;display:inline-block}
+.fv-reaction-heart .fv-reaction-icon{color:#ff839b;font-size:1.4rem}
+.fv-reaction-count{font-size:.87rem;min-width:1.6em;text-align:center;font-variant-numeric:tabular-nums;color:var(--muted);padding:.15rem .35rem;border-radius:5px;background:#ffffff0a}
+.fv-reaction-like[aria-pressed=true]{background:#123445;border-color:var(--accent);color:var(--accent)}
+.fv-reaction-heart[aria-pressed=true]{background:#40222d;border-color:#ff839b;color:#ffb4c4}
+.fv-reaction-button[aria-pressed=true] .fv-reaction-count{color:inherit}
+.fv-episode-reactions>.community-status{margin:.4rem 0 0;font-size:.78rem;line-height:1.35}
+.fv-episode-reactions>.community-status:empty{display:none}
+.fv-reaction-retry{margin:.35rem 0 0;font-size:.8rem}
+@media(max-width:390px){.fv-reaction-buttons{gap:.35rem}.fv-reaction-button{padding:.5rem .58rem;gap:.32rem;font-size:.9rem}}
+
+/* Área de reacciones. */
+.fv-engagement{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0 22px;padding:14px 16px;border:1px solid var(--border,#2b343e);border-radius:10px;background:var(--surface,#12161a)}
+@media(max-width:480px){.fv-engagement{padding:12px;gap:10px}}
+
+.fv-episode-views{font-size:1rem;font-weight:700;color:var(--text,#e9f4ff);font-variant-numeric:tabular-nums;align-self:center}
+.fv-episode-views[hidden]{display:none!important}

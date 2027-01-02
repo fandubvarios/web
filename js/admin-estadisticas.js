@@ -10,6 +10,43 @@
   const link=el('a','Consultar informes de Firebase ↗','button secondary'); link.href='https://console.firebase.google.com/';link.target='_blank';link.rel='noopener noreferrer';
   panel.append(el('h2','Estadísticas de la aplicación','section-title'),el('p','Cobertura parcial: solo instalaciones que aceptaron estadísticas desde la versión 0.1.5. Las versiones anteriores y quienes no aceptaron pueden seguir recibiendo avisos, pero no se contabilizan aquí.','muted'),overview,state,refresh,
    el('h3','Alcance por aviso'),el('p','La estimación indica los dispositivos registrados con permiso y suscripción confirmados durante los últimos 30 días, al crear el aviso. Los datos de Analytics son eventos registrados hasta ayer; no equivalen a dispositivos únicos y pueden tardar 24–48 horas.','muted'),analyticsState,link,histories);
+  const syncGrid=el('div','','fv-sync-grid'),syncState=status();
+  const connect=el('button','Vincular sincronizador','button secondary');connect.type='button';
+  const syncRefresh=el('button','Consultar estado','button secondary');syncRefresh.type='button';
+  const codeWrap=el('div','','fv-sync-code');codeWrap.hidden=true;
+  const code=el('input');code.type='password';code.readOnly=true;code.setAttribute('aria-label','Código de vinculación');
+  const copy=el('button','Copiar código','button secondary');copy.type='button';
+  const close=el('button','Cerrar','button secondary');close.type='button';
+  codeWrap.append(el('p','Pegá este código únicamente en la extensión de Opera. No lo compartas.','muted'),code,copy,close);
+  panel.append(el('h3','Sincronización de visualizaciones'),el('p','Lectura automática a medianoche de Guatemala.','muted'),syncGrid,syncState,syncRefresh,connect,codeWrap);
+  const names={sendvid:'Sendvid',rumble:'Rumble',ok:'OK.ru'},labels={ok:'Correcto',partial:'Parcial',error:'Error',pending:'Pendiente'};
+  function showSync(data){
+   syncGrid.replaceChildren();
+   for(const provider of Object.keys(names)){
+    const r=data.find(x=>x.provider===provider)||{state:'pending'};
+    const item=el('article','','fv-sync-indicator');
+    const badge=el('span',labels[r.state]||'Pendiente','fv-sync-badge fv-sync-'+(Object.hasOwn(labels,r.state)?r.state:'pending'));
+    item.append(el('h4',names[provider]),badge,el('p','Última consulta: '+date(r.last_attempt),'muted'),el('p','Última correcta: '+date(r.last_success),'muted'));
+    if(r.state!=='ok'&&r.note)item.append(el('p',r.note,'muted'));
+    syncGrid.append(item);
+   }
+  }
+  async function syncLoad(){
+   syncRefresh.disabled=true;syncState.textContent='Consultando…';
+   try{const result=await staffReq('/rest/v1/rpc/fv_admin_video_sync_status',{method:'POST',data:{}});if(!Array.isArray(result))throw Error('Respuesta inválida');showSync(result);syncState.textContent='';}
+   catch{showSync([]);syncState.textContent='Estado no disponible. Comprobá que la migración 10 esté instalada.';}
+   finally{syncRefresh.disabled=false;}
+  }
+  syncRefresh.addEventListener('click',syncLoad);
+  connect.addEventListener('click',async()=>{
+   if(!confirm('Generar un nuevo código de vinculación invalida cualquier código anterior. ¿Continuar?'))return;
+   connect.disabled=true;
+   try{const token=await staffReq('/rest/v1/rpc/fv_admin_video_sync_pair',{method:'POST',data:{}});if(typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token))throw Error('Código inválido');code.value=token;codeWrap.hidden=false;syncState.textContent='Código generado.';}
+   catch{syncState.textContent='No se pudo generar el código. Verificá tu sesión.';}
+   finally{connect.disabled=false;}
+  });
+  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(code.value);syncState.textContent='Código copiado.';}catch{code.type='text';code.select();syncState.textContent='Copiá el código seleccionado.';}});
+  close.addEventListener('click',()=>{code.value='';code.type='password';codeWrap.hidden=true;});
   function card(title,n,description){const e=el('article','','fv-stats-card');e.append(el('h4',title),el('strong',fmt(n)),el('p',description,'muted'));return e;}
   function metrics(data,analytics){
    overview.replaceChildren(
@@ -38,7 +75,7 @@
    }
   }
   async function load(){
-   refresh.disabled=true;state.textContent='Consultando estadísticas…';
+   refresh.disabled=true;state.textContent='Consultando estadísticas…';syncLoad();
    try{
     const data=await staffReq('/rest/v1/rpc/fv_admin_app_stats',{method:'POST',data:{}});
     if(!data||typeof data!=='object'||!Array.isArray(data.notices))throw Error('Respuesta inválida');

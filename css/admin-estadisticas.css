@@ -5,3 +5,10 @@
 .fv-stats-card p{margin:0;font-size:.76rem;line-height:1.35}
 .fv-stats-grid-small .fv-stats-card{padding:.65rem}
 .fv-stats-panel .casting-card{margin:.8rem 0}
+
+.fv-sync-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:.65rem;margin:1rem 0}
+.fv-sync-indicator{border:1px solid #6accf24d;background:rgba(106,204,242,.07);border-radius:12px;padding:.85rem}
+.fv-sync-indicator h4{margin:0 0 .5rem}.fv-sync-indicator p{font-size:.78rem;margin:.4rem 0}
+.fv-sync-badge{display:inline-block;padding:.3rem .7rem;border-radius:999px;font-weight:700;font-size:.82rem;color:#fff;background:#555}
+.fv-sync-ok{background:#176c3e}.fv-sync-partial{background:#875500}.fv-sync-error{background:#a32939}.fv-sync-pending{background:#546173}
+.fv-sync-code{margin:.8rem 0}.fv-sync-code[hidden]{display:none!important}.fv-sync-code input{max-width:100%;padding:.6rem;margin:.4rem}

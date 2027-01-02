@@ -92,7 +92,14 @@
    add(content,node('span','eyebrow',p.title),node('h1','',e.title),heading('Servidores'));
    const buttons=node('div','server-buttons'), player=add(node('div','player'),node('p','',e.servers.length?'Selecciona un servidor para cargar el reproductor externo.':'No hay servidores registrados para este capítulo.'));
    const status=node('p','muted','Disponibilidad de servidores externos no verificada.');
-   add(content,buttons,player,status);
+   const engagement=node('div','fv-engagement');
+   add(content,buttons,player,status,engagement);
+   const views=node('span','fv-episode-views');views.hidden=true;engagement.append(views);
+   if(window.FVCommunity?.episodeViewTotal)window.FVCommunity.episodeViewTotal(p.id+'/'+e.file).then(result=>{
+    if(result===null)return;
+    views.textContent=new Intl.NumberFormat('es-GT').format(result.total)+' visualizaciones';views.hidden=false;
+   }).catch(()=>{});
+   if(window.FVCommunity?.reactions)window.FVCommunity.reactions(engagement,p.id+'/'+e.file);
    e.servers.forEach((s,i)=>{
     const b=node('button','button secondary','Opción '+(i+1));b.type='button';b.setAttribute('aria-pressed','false');
     b.addEventListener('click',()=>{
